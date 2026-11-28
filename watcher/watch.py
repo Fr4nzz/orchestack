@@ -27,6 +27,8 @@ owns it. The same state never wakes anyone twice.
             min_hours_to_reset (24) hours before normal renewal and a banked credit is available, redeem it via
             `codex app-server` (`account/rateLimitResetCredit/consume`) with a persisted idempotency key and wake
             notify_threads urgently
+  periodic  opt-in list of quiet maintenance commands (e.g. `pendlog started`), each run at most once per
+            interval_minutes (default 30), never waking anyone on success or transient failure
 
 Wakes go through the T3 CLI (`t3 thread send <thread> -`) or, for a thread that has one, a scheduled-task webhook
 URL. At most one wake per thread per hour (disk and failures excepted). Wakes held by that limit or by quiet hours
@@ -1615,9 +1617,37 @@ def check_codex_auto_reset(ctx):
     ctx.note(f"codex_auto_reset: redeemed banked reset (was {used_pct:.0f} % used, {remaining} credit(s) remaining)")
 
 
+def check_periodic(ctx):
+    """Run configured quiet maintenance commands at most once per interval_minutes (never wakes anyone)."""
+    items = ctx.cfg.get("periodic")
+    if not items:
+        return
+    if not isinstance(items, list):
+        items = [items]
+    st, _ = ctx.check_state("periodic")
+    for i, item in enumerate(items):
+        if not isinstance(item, dict) or item.get("enabled") is False:
+            continue
+        cmd = item.get("command")
+        if not cmd:
+            continue
+        name = str(item.get("name") or f"task-{i + 1}")
+        interval = timedelta(minutes=float(item.get("interval_minutes", 30)))
+        last = st.get(name, {}).get("last_run")
+        if last and ctx.now - parse_iso(last) < interval:
+            ctx.note(f"periodic {name}: skipped (ran recently)")
+            continue
+        if ctx.dry:
+            ctx.note(f"periodic {name}: WOULD run {short(cmd, 80)}")
+            continue
+        rc, out, err = run_cmd(cmd, float(item.get("timeout_s", 60)))
+        st[name] = {"last_run": iso(ctx.now), "rc": rc, "summary": short(out or err, 120)}
+        ctx.note(f"periodic {name}: exit {rc} {short(out or err, 80)}")
+
+
 CHECKS = (("jobs", check_jobs), ("children", check_children), ("disk", check_disk), ("usage", check_usage),
           ("decision", check_decision), ("expiry", check_expiry), ("hosts", check_hosts),
-          ("codex_auto_reset", check_codex_auto_reset))
+          ("codex_auto_reset", check_codex_auto_reset), ("periodic", check_periodic))
 
 
 # ---------- delivery ----------

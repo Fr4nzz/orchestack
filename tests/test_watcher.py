@@ -2569,3 +2569,22 @@ def test_codex_auto_reset_reuses_idempotency_key_on_retry(tmp_path):
     saved2 = rig.state()
     assert "pending_idempotency_key" not in saved2["codex_auto_reset"]
     assert len(rig.wakes()) == 1
+
+
+def test_periodic_runs_on_interval_without_waking(tmp_path):
+    rig = Rig(tmp_path)
+    marker = tmp_path / "hits.txt"
+    cmd = rig.script("tick.py", f"open({str(marker)!r}, 'a').write('x\\n'); print('ok')\n")
+    rig.config(periodic=[{"name": "sync", "command": cmd, "interval_minutes": 30}])
+    # Dry-run does not run command.
+    out = rig.run(T0, "--dry-run")
+    assert "WOULD run" in out.stdout and not marker.exists()
+    # First live run executes once, wakes nobody.
+    rig.run(T0)
+    assert len(marker.read_text().splitlines()) == 1 and rig.wakes() == []
+    # Within 30 min -> skipped.
+    rig.run(at(15))
+    assert len(marker.read_text().splitlines()) == 1
+    # After 30 min -> runs again.
+    rig.run(at(31))
+    assert len(marker.read_text().splitlines()) == 2 and rig.wakes() == []

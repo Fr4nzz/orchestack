@@ -2,6 +2,8 @@
 
 ## 0.2.0 (unreleased)
 
+- `watcher/watch.py`: add opt-in `periodic` check for quiet interval-throttled maintenance commands (such as
+  `pendlog started` outcome backfill) that run without waking orchestrators.
 - `skills/orchestrator`: clarify rule 2 so pre-registered, frozen, dev-verified one-shot locked test reads of any new
   candidate wave (including adaptive follow-up waves) run under act-and-report without user-sign-off gates, reserving
   the hard stop strictly for ad-hoc, un-frozen or same-candidate post-read-tuned/repeated test reads.
