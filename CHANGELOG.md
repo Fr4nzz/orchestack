@@ -2,6 +2,9 @@
 
 ## 0.2.0 (unreleased)
 
+- `skills/orchestrator`: clarify rule 2 so pre-registered, frozen, dev-verified one-shot locked test reads of any new
+  candidate wave (including adaptive follow-up waves) run under act-and-report without user-sign-off gates, reserving
+  the hard stop strictly for ad-hoc, un-frozen or same-candidate post-read-tuned/repeated test reads.
 - `watcher/watch.py`: add opt-in `codex_auto_reset` check and `watch.py codex-reset` subcommand to redeem a banked
   Codex reset credit via `codex app-server` (`account/rateLimitResetCredit/consume`) when weekly usage reaches 100 %
   (0 % remaining) with at least `min_hours_to_reset` (24 h) before normal renewal, persisting the idempotency key
