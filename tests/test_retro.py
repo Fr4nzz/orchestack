@@ -472,9 +472,14 @@ def test_antigravity_transcripts(tmp_path):
         # System stream interruption must not count as a tool error.
         {"type": "ERROR_MESSAGE", "source": "SYSTEM", "status": "DONE", "created_at": TS,
          "error": "The stream was interrupted.", "content": "Error: The stream was interrupted."},
-        # Background task finishes non-zero later in a SYSTEM_MESSAGE.
+        # Background task finishes non-zero later in a SYSTEM_MESSAGE (within 30 s).
         {"type": "SYSTEM_MESSAGE", "source": "SYSTEM", "status": "DONE", "created_at": TS,
          "content": 'Task id "conv-1/task-9" finished with result:\nCommand exited with code 1.\n\nCommand output:\nFAILED test_x.py::test_a - AssertionError\n'},
+        # Follow-up retry turn with a single tool call.
+        {"type": "PLANNER_RESPONSE", "status": "DONE", "created_at": TS, "tool_calls": [
+            {"name": "read_file", "args": {"Path": json.dumps(str(repo / "a.py"))}},
+        ]},
+        {"type": "GENERIC", "status": "DONE", "created_at": TS, "content": "ok"},
     ]
     tfile = logs / "transcript.jsonl"
     tfile.write_text("".join(json.dumps(s) + "\n" for s in steps))
@@ -484,7 +489,11 @@ def test_antigravity_transcripts(tmp_path):
     full.write_text(tfile.read_text())
     os.utime(full, (NOW, NOW))
     _, md, js = run(tmp_path, config=APP)
-    assert js["calls"] == 6
+    assert js["calls"] == 7
+    assert js["providers"] == {"antigravity": {"transcripts": 1, "calls": 7, "errors": 5}}
+    assert js["antigravity_efficiency"] == {
+        "turns": 2, "tool_turns": 2, "single_tool_turns": 1, "retry_turns": 1, "bg_starts": 1, "bg_fast_30s": 1,
+    }
     assert js["clusters"] == {
         "this PC\tpython module missing\trun_command": 1,
         "this PC\tMCP thread_not_found\tmcp shared/send": 1,
@@ -494,6 +503,8 @@ def test_antigravity_transcripts(tmp_path):
     }
     assert js["fine"] == {"exit 1 with no output from grep, rg, diff, cmp, test or pgrep": 1}
     assert "antigravity `conv-1`" in md
+    assert "By provider:" in md and "- antigravity: 1 transcripts, 7 calls, 5 errors" in md
+    assert "Antigravity turn efficiency: 2 turns, 1/2 single-tool (50.0%), 1 retry turns after errors (50.0%), 1/1 backgrounded commands finished under 30 s." in md
 
 
 def test_categorize_uses_error_lines_after_a_long_listing():

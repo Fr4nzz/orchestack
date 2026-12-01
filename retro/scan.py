@@ -377,6 +377,15 @@ class Scan:
         self.cut_iso = datetime.datetime.fromtimestamp(cutoff, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
         self.calls = collections.Counter()      # owner of cwd -> tool calls
         self.errors = collections.Counter()     # owner (after the PC rule) -> errors kept
+        self.prov_calls = collections.Counter()
+        self.prov_errors = collections.Counter()
+        self.prov_sessions = collections.defaultdict(set)
+        self.agy_turns = 0
+        self.agy_tool_turns = 0
+        self.agy_single_tool_turns = 0
+        self.agy_retry_turns = 0
+        self.agy_bg_starts = 0
+        self.agy_bg_fast_30s = 0
         self.fine = collections.Counter()       # reason -> count
         self.clusters = {}                      # (owner, category, tool) -> dict
         self.sessions = set()
@@ -387,7 +396,7 @@ class Scan:
         why = fine_reason(cat, text, cmd)
         if why:
             self.fine[why] += 1
-            return
+            return False
         where, own_permissions = self.owners.rule(cwd)
         if own_permissions and cat in PERMISSION_CATS:
             owner = where
@@ -401,11 +410,13 @@ class Scan:
         c["count"] += 1
         c["from"][where] += 1
         self.errors[owner] += 1
+        self.prov_errors[provider_of(account)] += 1
         if len(c["examples"]) < EXAMPLES and session not in c["seen"]:
             c["seen"].add(session)
             c["examples"].append({"account": account, "session": session, "path": path, "line": lineno,
                                   "tool": tool, "from": where, "head": head(text),
                                   "last": error_line(text, head(text))})
+        return True
 
     def claude_file(self, path, account):
         uses = {}
@@ -439,6 +450,7 @@ class Scan:
                         inp = b.get("input") if isinstance(b.get("input"), dict) else {}
                         uses[b.get("id")] = (name, inp.get("command") if name == "Bash" else None)
                         self.calls[self.owners.of(cwd)] += 1
+                        self.prov_calls["claude"] += 1
                         active = True
                     elif b.get("type") == "tool_result" and b.get("is_error") is True:
                         name, cmd = uses.get(b.get("tool_use_id"), ("?", None))
@@ -446,6 +458,7 @@ class Scan:
                                        tool=name, text=text_of(b.get("content")), cmd=cmd)
         if active:
             self.sessions.add((account, session))
+            self.prov_sessions["claude"].add((account, session))
 
     def codex_file(self, path):
         uses = {}
@@ -491,6 +504,7 @@ class Scan:
                         continue
                     if name != "wait":
                         self.calls[self.owners.of(cwd)] += 1
+                        self.prov_calls["codex"] += 1
                         active = True
                 elif kind in ("function_call_output", "custom_tool_call_output"):
                     name, cmd, raw = uses.get(p.get("call_id"), ("?", None, ""))
@@ -506,6 +520,7 @@ class Scan:
                                        tool=tool, text=text, cmd=c)
         if active:
             self.sessions.add(("codex", session))
+            self.prov_sessions["codex"].add(("codex", session))
 
     def antigravity_file(self, path, workspaces=None):
         """Read one Antigravity transcript.jsonl. Tool calls live on PLANNER_RESPONSE steps and their results on
@@ -518,6 +533,7 @@ class Scan:
         pending = []
         bg_cmds = {}
         active = False
+        turn_had_err = False
         with open(path, errors="replace") as fh:
             for lineno, line in enumerate(fh, 1):
                 try:
@@ -529,24 +545,37 @@ class Scan:
                 in_win = not ts or ts[:19] >= self.cut_iso
                 if t == "PLANNER_RESPONSE":
                     pending = []
-                    for tc in d.get("tool_calls") or []:
-                        if not isinstance(tc, dict):
-                            continue
+                    tcs = [tc for tc in (d.get("tool_calls") or []) if isinstance(tc, dict)]
+                    if in_win:
+                        if turn_had_err:
+                            self.agy_retry_turns += 1
+                        turn_had_err = False
+                        self.agy_turns += 1
+                        if tcs:
+                            self.agy_tool_turns += 1
+                            if len(tcs) == 1:
+                                self.agy_single_tool_turns += 1
+                    for tc in tcs:
                         name, cmd = agy_tool(tc)
                         pending.append((name, cmd))
                         if in_win:
                             self.calls[self.owners.of(cwd)] += 1
+                            self.prov_calls["antigravity"] += 1
                             active = True
                     continue
                 if t == "SYSTEM_MESSAGE":
                     content = str(d.get("content") or "")
                     m = AGY_BG_DONE.search(content)
                     if m:
-                        cmd = bg_cmds.pop(m.group(1), None)
+                        cmd, start_ts = bg_cmds.pop(m.group(1), (None, None))
+                        end_ts = parse_iso(ts)
+                        if in_win and start_ts is not None and end_ts is not None and 0 <= end_ts - start_ts < 30:
+                            self.agy_bg_fast_30s += 1
                         e = agy_exit_error(m.group(2))
                         if e and in_win:
-                            self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
-                                           tool="run_command", text=e, cmd=cmd)
+                            if self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
+                                              tool="run_command", text=e, cmd=cmd):
+                                turn_had_err = True
                     continue
                 if t in ("USER_INPUT", "CHECKPOINT"):
                     continue
@@ -558,29 +587,50 @@ class Scan:
                 if status == "RUNNING" and name == "run_command":
                     m = AGY_BG_START.search(content)
                     if m:
-                        bg_cmds[m.group(1)] = cmd
+                        bg_cmds[m.group(1)] = (cmd, parse_iso(ts))
+                        if in_win:
+                            self.agy_bg_starts += 1
                     continue
                 if not in_win:
                     continue
                 err = str(d.get("error") or "").strip()
                 if status in ("ERROR", "INVALID") or err:
-                    self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
-                                   tool=name, text=err or agy_strip_meta(content), cmd=cmd)
+                    if self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
+                                      tool=name, text=err or agy_strip_meta(content), cmd=cmd):
+                        turn_had_err = True
                     continue
                 e = agy_exit_error(content) if (name == "run_command" or "Command exited with code" in content[:800]) else None
                 if e:
-                    self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
-                                   tool=name, text=e, cmd=cmd)
+                    if self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
+                                      tool=name, text=e, cmd=cmd):
+                        turn_had_err = True
                     continue
                 if name.startswith("mcp__"):
                     v = decoded(agy_strip_meta(content))
                     if isinstance(v, dict) and (v.get("isError") is True
                                                 or v.get("_tag") in ("Failure", "OrchestratorMcpFailure")
                                                 or v.get("error")):
-                        self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
-                                       tool=name, text=mcp_text(v), cmd=cmd)
+                        if self.add_error(account="antigravity", session=session, path=path, lineno=lineno, cwd=cwd,
+                                          tool=name, text=mcp_text(v), cmd=cmd):
+                            turn_had_err = True
         if active:
             self.sessions.add(("antigravity", session))
+            self.prov_sessions["antigravity"].add(("antigravity", session))
+
+
+def provider_of(account):
+    if account in ("codex", "antigravity"):
+        return account
+    return "claude"
+
+
+def parse_iso(ts):
+    if not ts:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 AGY_META = re.compile(r"\A(?:(?:Created At|Completed At):\s*[^\n]*\n)+")
@@ -855,9 +905,27 @@ def render(scan, date, days, prev, roots):
            f"Window: last {days:g} days ({day(date, -round(days))} to {date}). "
            f"Sources: {', '.join(tilde(r) for r in roots)}.",
            f"{len(scan.sessions)} transcripts with tool calls, {calls} tool calls, {errs} errors kept "
-           f"({errs / max(1, calls):.1%}), {sum(scan.fine.values())} fine errors left out." + base,
-           "", "Each example: account, session id, transcript line (open it with `sed -n 'LINEp' FILE | cut -c1-3000`), "
-           "tool, the owner of its working directory, and the error start, redacted.", ""]
+           f"({errs / max(1, calls):.1%}), {sum(scan.fine.values())} fine errors left out." + base]
+    provs = sorted(set(scan.prov_calls) | set(scan.prov_errors), key=lambda p: (-scan.prov_calls[p], p))
+    if provs:
+        pp = prev.get("providers", {}) if prev else {}
+        out += ["", "By provider:"]
+        for p in provs:
+            pc_n, pe_n = scan.prov_calls[p], scan.prov_errors[p]
+            pt_n = len(scan.prov_sessions[p])
+            prev_e = pp.get(p, {}).get("errors") if isinstance(pp.get(p), dict) else None
+            chg = change(pe_n, prev_e, bool(pp)) if pp else ""
+            out.append(f"- {p}: {pt_n} transcripts, {pc_n} calls, {pe_n} errors ({pe_n / max(1, pc_n):.1%}){chg}")
+    if scan.agy_turns:
+        s_pct = scan.agy_single_tool_turns / max(1, scan.agy_tool_turns)
+        r_pct = scan.agy_retry_turns / max(1, scan.agy_turns)
+        bg = (f", {scan.agy_bg_fast_30s}/{scan.agy_bg_starts} backgrounded commands finished under 30 s"
+              if scan.agy_bg_starts else "")
+        out.append(f"Antigravity turn efficiency: {scan.agy_turns} turns, "
+                   f"{scan.agy_single_tool_turns}/{scan.agy_tool_turns} single-tool ({s_pct:.1%}), "
+                   f"{scan.agy_retry_turns} retry turns after errors ({r_pct:.1%}){bg}.")
+    out += ["", "Each example: account, session id, transcript line (open it with `sed -n 'LINEp' FILE | cut -c1-3000`), "
+            "tool, the owner of its working directory, and the error start, redacted.", ""]
     by_owner = collections.defaultdict(list)
     for (owner, cat, tool), c in scan.clusters.items():
         by_owner[owner].append((cat, tool, c))
@@ -1006,7 +1074,16 @@ def main(argv=None):
     md = render(scan, date, days, prev, claude + codex + antigravity)
     summary = {"date": date, "days": days, "calls": sum(scan.calls.values()), "errors": sum(scan.errors.values()),
                "owners": dict(scan.errors), "fine": dict(scan.fine),
+               "providers": {p: {"transcripts": len(scan.prov_sessions[p]), "calls": scan.prov_calls[p],
+                                 "errors": scan.prov_errors[p]}
+                             for p in sorted(set(scan.prov_calls) | set(scan.prov_errors))},
                "clusters": {"\t".join(k): c["count"] for k, c in scan.clusters.items()}}
+    if scan.agy_turns:
+        summary["antigravity_efficiency"] = {
+            "turns": scan.agy_turns, "tool_turns": scan.agy_tool_turns,
+            "single_tool_turns": scan.agy_single_tool_turns, "retry_turns": scan.agy_retry_turns,
+            "bg_starts": scan.agy_bg_starts, "bg_fast_30s": scan.agy_bg_fast_30s,
+        }
     base = os.path.join(out_dir, date)
     write_private(base + ".md", md)
     write_private(base + ".json", json.dumps(summary, indent=1, sort_keys=True) + "\n")
