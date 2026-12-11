@@ -60,7 +60,7 @@ Act as the target user, in a real headless browser, on the copy of the data:
 
 ## 3. Critic rounds (two critics, rotating lenses)
 
-Each round runs `sol-loop`: GPT Sol and a fresh Claude, in parallel, with the same brief (`references/briefs.md`),
+Each round runs `sol-loop`: GPT Astra and a fresh Claude, in parallel, with the same brief (`references/briefs.md`),
 review only. They get the shots, the metrics, the taste evidence, the pass bars and the live URL (Playwright
 allowed for hover, focus, widths and the lightbox). Each gives an overall score from 1 to 10, category scores and
 up to 15 findings (blocker, should or nit) with evidence and the smallest fix. Never tell critics a target score.
@@ -79,8 +79,7 @@ observation, not a controlled comparison, since the site changed between rounds)
 
 Notes:
 - Stop when every critic's overall score is at least 9/10 *(default)* with no blocker open, when the owner is
-  happy, or when the budget ends. Scores drift by vendor (Sol scored about 0.5 above Opus every round, and adding
-  references lowered Sol's), so judge by the lowest. If a round does not raise it, rethink the approach before
+  happy, or when the budget ends. Scores vary by model and references, so judge by the lowest. If a round does not raise it, rethink the approach before
   another. A category score is evidence to check, not a verdict.
 - One critic is not enough. A single approving critic passed a page whose own ledger already listed phone defects.
 - Lessons help and hurt. Critics given rule lists cited them and measured more, but also pushed generic rules

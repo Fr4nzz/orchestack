@@ -1611,7 +1611,7 @@ def check_codex_auto_reset(ctx):
     elif not targets:
         targets = [ctx.orchestrator] if ctx.orchestrator else []
     msg = (f"info: Codex banked weekly reset was applied automatically (weekly usage had reached {used_pct:.0f} %, "
-           f"{remaining} banked reset credit(s) remaining). You can continue using Codex (GPT Sol) now.")
+           f"{remaining} banked reset credit(s) remaining). You can continue using Codex now.")
     for tid in dict.fromkeys(t for t in targets if t):
         ctx.wake(tid, "codex_auto_reset", "", urgent=True, line=msg)
     ctx.note(f"codex_auto_reset: redeemed banked reset (was {used_pct:.0f} % used, {remaining} credit(s) remaining)")

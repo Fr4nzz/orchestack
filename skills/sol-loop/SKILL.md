@@ -13,13 +13,13 @@ them. Be careful of scope creep and don't be scared to push back.
 
 ## Critics
 
-- **Always two reviews per round:** GPT Sol and a Claude critic, each in a fresh context with the same brief and sources but
+- **Always two reviews per round:** GPT Astra and a Claude critic, each in a fresh context with the same brief and sources but
   without your reasoning or the other critic's findings. They find different mistakes.
   For a small revision, narrow the scope to the diff or changed sections instead.
 - **Applies to code, writing, analyses, plots and UI.** For code, accept either critic's fix only after the tests or
   checks pass with it.
-- **Models:** use the pinned ids from `local.md`. Without a pin, pick the current Sol and Claude models from
-  `orchestrator_capabilities`. Never hardcode an id or switch to a newer or pricier model unasked (suggest it).
+- **Models:** use the pinned ids from `local.md`. Without a pin, select `gpt-6.3-astra` and Claude via
+  `orchestrator_capabilities`. Verify availability before launch. Never switch models without permission.
 
 ## Budget
 
@@ -27,7 +27,7 @@ them. Be careful of scope creep and don't be scared to push back.
   while a blocker or should stays open with evidence, or when the user asks.
 - **Score bar:** stop when every critic scores at least 9/10 *(default)*
   with no blocker open, or the budget ends. A score is the confidence the work earns, not a comment count. Scores
-  are noisy (Sol scored about 0.5 above Opus), so judge by the lowest. If a round does not raise it, rethink the
+  vary across models, so judge by the lowest. If a round does not raise it, rethink the
   approach first. Declined nits and comment, doc or format-only fixes need no round.
 - Ledger: models, diff size and both scores per round, then unit, round, critic, id, severity, outcome, reason,
   usage if returned. Never guess usage.
@@ -127,7 +127,7 @@ tstack `council`) of the critics that completed. Write `no score` when one gave 
 ```markdown
 | Critic | Round 1 | Round 2 |
 |---|---|---|
-| GPT Sol | 8/10 | 9/10 |
+| GPT Astra | 8/10 | 9/10 |
 | Claude | 7/10 | 9/10 |
 ```
 

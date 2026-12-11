@@ -16,7 +16,7 @@ Keep it out of any repo.
   stay on the first), give each account its own pace, and list it under `watcher.usage.accounts` in `config.json`.
 
 ## Models (only the user changes these)
-- Default: Opus 5.5. Other-vendor critic: GPT Sol at medium effort.
+- Default: Opus 5.5. Other-vendor critic: GPT-6.3 Astra (`codex` / `gpt-6.3-astra`) at medium effort.
 - Never move to a newer or pricier model on your own. Suggest it instead.
 
 ## Orchestrators
