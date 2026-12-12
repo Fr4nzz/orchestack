@@ -2463,10 +2463,14 @@ for raw in sys.stdin:
         continue
     elif method == "account/rateLimits/read":
         cfg = json.loads(st_path.read_text())
+        slot = cfg.get("weekly_slot", "secondary")
+        rl = {{"limitId": "codex", slot: {{
+            "usedPercent": cfg["used"], "windowDurationMins": 10080, "resetsAt": cfg["resets_at"]
+        }}}}
+        if slot == "primary":
+            rl["secondary"] = None
         print(json.dumps({{"id": mid, "result": {{
-            "rateLimits": {{"limitId": "codex", "secondary": {{
-                "usedPercent": cfg["used"], "windowDurationMins": 10080, "resetsAt": cfg["resets_at"]
-            }}}},
+            "rateLimits": rl,
             "rateLimitResetCredits": {{"availableCount": cfg["credits"]}},
         }}}}), flush=True)
     elif method == "account/rateLimitResetCredit/consume":
@@ -2568,6 +2572,32 @@ def test_codex_auto_reset_reuses_idempotency_key_on_retry(tmp_path):
     assert len(keys) == 2 and keys[0] == keys[1] == first_key
     saved2 = rig.state()
     assert "pending_idempotency_key" not in saved2["codex_auto_reset"]
+
+
+def test_codex_auto_reset_handles_primary_weekly_window(tmp_path):
+    """When Codex omits the 5h window and puts the 7-day window in `primary`, codex_auto_reset still works."""
+    rig = Rig(tmp_path)
+    st_file = tmp_path / "codex_mock.json"
+    fake = _fake_codex_script(rig, st_file)
+    t0_epoch = int(parse_ts(T0))
+    rig.config(
+        codex_auto_reset={
+            "enabled": True,
+            "binary": fake,
+            "min_used_percent": 100.0,
+            "min_hours_to_reset": 24.0,
+            "notify_threads": ["orch-1"],
+        }
+    )
+    # Weekly window (10080m) in `primary`, `secondary: None`.
+    st_file.write_text(json.dumps({"used": 10, "credits": 0, "resets_at": t0_epoch + 150 * 3600, "weekly_slot": "primary"}))
+    out = rig.run(None, "codex-reset", "--dry-run", "--now", T0)
+    assert "weekly 10 % used" in out.stdout
+    assert "codex weekly rate limit window missing" not in out.stderr
+    # Eligible at 100% with credit in `primary` slot -> redeems cleanly.
+    st_file.write_text(json.dumps({"used": 100, "credits": 1, "resets_at": t0_epoch + 72 * 3600, "weekly_slot": "primary"}))
+    rig.run(None, "codex-reset", "--now", T0)
+    assert len(json.loads(st_file.read_text()).get("consume_keys", [])) == 1
     assert len(rig.wakes()) == 1
 
 

@@ -1535,6 +1535,22 @@ def codex_app_server_rpc(method, params=None, binary="codex", codex_home=None, t
             proc.wait(timeout=3)
 
 
+def _codex_weekly_window(snap):
+    """Return the weekly rate-limit window dict from a Codex rateLimits snapshot.
+
+    OpenAI normally reports 5-hour in `primary` and 7-day in `secondary`, but can omit the
+    5-hour window and place the 7-day window (`windowDurationMins == 10080`) in `primary`
+    with `secondary: None`. Match by duration first, then fall back to `secondary`.
+    """
+    candidates = [w for w in (snap.get("secondary"), snap.get("primary")) if isinstance(w, dict) and w]
+    for w in candidates:
+        mins = w.get("windowDurationMins")
+        if mins is not None and float(mins) >= 1440:
+            return w
+    sec = snap.get("secondary")
+    return sec if isinstance(sec, dict) else {}
+
+
 def check_codex_auto_reset(ctx):
     """Redeem a banked Codex reset credit when weekly usage is exhausted and renewal is still far away."""
     sec = ctx.section("codex_auto_reset")
@@ -1552,7 +1568,7 @@ def check_codex_auto_reset(ctx):
         raise RuntimeError("unexpected empty response from account/rateLimits/read")
     by_id = res.get("rateLimitsByLimitId") or {}
     snap = by_id.get("codex") or res.get("rateLimits") or {}
-    weekly = snap.get("secondary") or {}
+    weekly = _codex_weekly_window(snap)
     used_pct = weekly.get("usedPercent")
     if used_pct is None:
         raise RuntimeError("codex weekly rate limit window missing")
