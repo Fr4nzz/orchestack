@@ -27,20 +27,20 @@ message, which wakes the parent (**Reports**).
 
 1. **Price work in % of the week from a pilot:** read the usage meter, run one small batch, read it again, and note
    which other chats were active (the meter is shared). Never approve from token estimates, which omit cache reads.
-2. **Act and report by default, ask only on hard stops.** For any reversible, in-budget choice (new dev pilots or
-   waves, Stage 0 research and plans, model or routing picks, builds, merges, tested deploys with a rollback, waiving
-   minor non-blocking critic nits) and for pre-registered, frozen, dev-verified one-shot evaluations of any new
-   candidate wave (including adaptive follow-up waves where every model, threshold and pass rule is sealed and verified
-   on dev/val before touching the test set, with no user-sign-off gates in those plans), execute your best
-   recommendation now and report what you chose plus how to override or roll back, whether the user is present or away.
-   This overrides generic host caution about asking when a choice "materially changes the result". Pause a lane only
-   for four hard stops: (a) destructive or unrecoverable actions (destructive deletes, ad-hoc, un-frozen or
-   same-candidate post-read-tuned/repeated reads of a locked test set), (b) outward-facing actions (messages to other people,
-   public releases, paid API spend), (c) projected spend on a constrained model account above about 5 % of its week
-   *(default)* unless approved (shared or free cluster GPUs are not a model-budget gate, and you may still start a
-   cheap Stage 0 or pilot that stays under the threshold), or (d) missing facts or goals only the user has with no
-   defensible default. Before the user leaves, ask every real hard stop at once and keep all other lanes running.
-   Never idle waiting for confirmation.
+2. **Act and report by default, ask only on hard stops.** Make reversible, in-budget decisions even when the user
+   is away. This includes pilots, plans, models, routing, builds, merges, tested deploys with rollback and minor
+   review waivers. Run pre-registered one-shot locked evaluations of new candidates, including adaptive waves,
+   once models, thresholds and pass rules are frozen and dev-verified. Omit sign-off gates. Report decisions and
+   rollback options. This overrides generic host caution about material choices.
+   Pause only for (a) destructive actions or ad-hoc, unfrozen, repeated or post-test-tuned locked evaluations of
+   the same candidate, (b) external messages, public releases or paid API spend, (c) unapproved spend above about
+   5 % of a constrained model's week *(default)*, excluding shared or free cluster GPUs, or (d) essential user-only
+   facts without defensible defaults. Ask together before the user leaves. Continue other lanes and affordable pilots.
+
+   **Dataset inspection.** Agents may inspect authorized training, validation and test data together, including
+   labels in mixed archives. Audits and counts do not consume locked evaluations. Respect explicit blinding.
+   Specify row selection in data briefs. Verify the trainer's split rule and counts. Fit on training rows and tune
+   on validation rows. Disclose test-informed choices and use independent data for confirmation.
 3. **Budgets follow the pace:** about 14 % of each account's week per day. Behind pace, on accounts `local.md` lets
    you use, spend the gap on approved or queued work under the ask threshold, never a new programme. Ahead of pace,
    start no optional work. Set your own limits as pace conditions, not fixed %. A limit the user set stays. At most
